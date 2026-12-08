@@ -1,8 +1,8 @@
 # manyak-notification
 
-manyak-notification은 마냑의 푸시 알림을 보내는 서비스입니다. 서버가 쌓은 알림 발송 요청을 SQS 큐에서 받아, 서버에 수신자의 발송 자격을 확인한 뒤 FCM으로 푸시를 보내고 결과를 서버에 알립니다. 마냑 전체에서 맡는 자리는 서버 README의 [1-2. 시스템 구성도](https://github.com/KIM-N-KANG/manyak-server#1-2-시스템-구성도)에서, 자세한 설계는 [2-9. 알림 파이프라인](https://github.com/KIM-N-KANG/manyak-server#2-9-알림-파이프라인)에서 볼 수 있습니다. Kotlin 2.3.21, Spring Boot 4.1.2, Java 25로 만들었습니다.
+manyak-notification은 마냑의 푸시 알림을 보내는 서비스입니다. 서버가 쌓은 알림 발송 요청을 Kafka 토픽 `push.requested`에서 받아, 서버에 수신자의 발송 자격을 확인한 뒤 FCM으로 푸시를 보내고 결과를 서버에 알립니다. 마냑 전체에서 맡는 자리는 서버 README의 [1-2. 시스템 구성도](https://github.com/KIM-N-KANG/manyak-server#1-2-시스템-구성도)에서, 자세한 설계는 [2-9. 알림 파이프라인](https://github.com/KIM-N-KANG/manyak-server#2-9-알림-파이프라인)에서 볼 수 있습니다. Kotlin 2.3.21, Spring Boot 4.1.3, Java 25로 만들었습니다.
 
-manyak-server에서 발송 자격을 확인한 뒤 FCM으로 발송하는 알림 서비스입니다. 회원과 토큰은 서버가 관리합니다. 로컬에서는 Kafka를 소비하고 Redis에 멱등 이력을 저장하며, 기존 동기 API도 유지합니다. PostgreSQL은 사용하지 않습니다. Kotlin 2.3.21, Spring Boot 4.1.2, Java 25를 사용합니다.
+manyak-server에서 발송 자격을 확인한 뒤 FCM으로 발송하는 알림 서비스입니다. 회원과 토큰은 서버가 관리합니다. Kafka를 소비하고 Redis에 멱등 이력을 저장하며, 기존 동기 API도 유지합니다. PostgreSQL은 사용하지 않습니다. Kotlin 2.3.21, Spring Boot 4.1.3, Java 25를 사용합니다.
 
 ## 설정
 
@@ -119,9 +119,11 @@ docker run --rm --name manyak-notification -p 8081:8080 \
 
 메트릭 `manyak.push.send.result{outcome=success|unregistered|failure}`를 기동 시 0으로 사전 등록합니다.
 
-## Kafka 소비(local 전용)
+## Kafka 소비
 
-`SPRING_PROFILES_ACTIVE=local`에서 `push.requested`를 그룹 `notification`으로 소비합니다. `SPRING_KAFKA_BOOTSTRAP_SERVERS` 기본값은 `localhost:9092`, Redis는 `SPRING_DATA_REDIS_HOST`/`SPRING_DATA_REDIS_PORT`로 설정합니다. compose는 각각 `kafka:19092`, `redis:6379`를 주입합니다. 토픽 세 개는 infra의 `kafka-init`이 생성해야 하며 자동 생성하지 않습니다.
+`manyak.push.broker=kafka`일 때 `push.requested`를 그룹 `notification`으로 소비합니다. 이 값은 `MANYAK_PUSH_BROKER`로 주며, 비어 있으면 `local` 프로파일은 `kafka`, `dev`와 `prod` 프로파일은 `sqs`를 쓰고 프로파일이 없으면 리스너를 만들지 않습니다. `local`과 `dev`를 함께 켜면 뒤에 있는 `dev | prod` 문서의 `sqs`가 적용됩니다. dev와 운영 배포는 모두 `MANYAK_PUSH_BROKER=kafka`를 줍니다.
+
+`SPRING_KAFKA_BOOTSTRAP_SERVERS` 기본값은 `localhost:9092`, Redis는 `SPRING_DATA_REDIS_HOST`/`SPRING_DATA_REDIS_PORT`로 설정합니다. 로컬 compose(manyak-infra)는 각각 `kafka:19092`, `redis:6379`를, dev와 운영은 `kafka:9092`, `redis:6379`를 주입합니다. 토픽 세 개(`push.requested`, `push.requested.retry`, `push.requested.dlq`)는 자동 생성하지 않습니다. 로컬과 dev는 `kafka-init`이, 운영은 manyak-terraform `oci/prod/deploy.sh`가 만듭니다.
 
 `messageId`, UUID `recipientId`, `kind`, `type`, 문자열 맵 `data`, `requestId`, `sessionId`, `schemaVersion: 1`이 필수이고 `expiresAt`은 선택입니다. `data.type`은 최상위 `type`과 일치해야 합니다. `STORY_COMPLETED`, `STORY_MODERATION_COMPLETED`, `STORY_TAKEN_DOWN`, `NOTICE`, `CREDIT_EXPIRY_REMINDER`는 SERVICE, `ATTENDANCE_REMINDER`와 `PROMOTION`은 MARKETING입니다. 검수 완료는 `story-moderation:{submissionId}:{attempt}`로 회차를 구분하며, data의 `submissionId`·`status`·선택적 `storyId`·`deepLink`를 그대로 전달합니다. 서버 local 발송과 같이 Android는 HIGH·data-only·TTL 미지정이며, 검수 완료의 웹 제목·본문은 data에 있을 때만 사용하고 별도 문구를 만들지 않습니다. 메시지에 동의나 토큰을 저장하지 않고 매 처리마다 서버 자격을 재조회합니다.
 
@@ -139,24 +141,24 @@ SDK 내부 재시도는 0회(실제 대기 0초, RetryConfig의 최소 대기 �
 
 FCM 비활성은 `FCM_DISABLED`로 DISCARD합니다. 소비 메트릭 `manyak.push.consume.result{outcome=success|retry|discard|dlq}`도 기동 시 0으로 등록합니다. 메시지의 requestId/sessionId는 MDC와 자격 조회 헤더로 전달하고 처리 후 기존 MDC를 복구합니다.
 
-Kafka는 `spring-kafka`로 직접 구성하며 dev/prod에는 클라이언트·리스너를 만들지 않습니다. Redis health는 소비가 있는 local에서만 켭니다.
+Kafka는 Boot 자동 구성 없이 `spring-kafka`로 직접 구성하며 `manyak.push.broker`가 `kafka`가 아니면 클라이언트와 리스너를 만들지 않습니다. Redis health는 `local` 프로파일에서만 켭니다.
 
 테스트는 Docker에서 별도 Redis/Kafka Testcontainers를 띄웁니다. 기존 compose 컨테이너를 사용하지 않습니다.
 
 
-## SQS 소비(dev/prod)
+## SQS 소비(배포에서 쓰지 않음)
 
-`dev` 또는 `prod` 프로파일에서는 SQS 어댑터만 등록합니다. `local`과 함께 활성화해도 Kafka 리스너는 등록하지 않습니다. 기본 프로파일과 local에서는 `spring.cloud.aws.sqs.enabled=false`로 SQS 자동 구성을 꺼 AWS에 접근하지 않습니다.
+SQS 어댑터는 코드에 남아 있지만 dev와 운영 모두 쓰지 않습니다. 두 배포는 `MANYAK_PUSH_BROKER=kafka`와 `SPRING_CLOUD_AWS_SQS_ENABLED=false`를 주고, AWS dev의 SQS 큐는 KNK-2125 전환(2026-11-22)에서 지웠습니다. 아래는 `manyak.push.broker=sqs`일 때의 코드 동작입니다.
 
-`MANYAK_PUSH_QUEUE_URL`은 필수이며 비어 있으면 dev/prod 기동에 실패합니다. Terraform이 만든 서울 리전(`ap-northeast-2`) 표준 큐 URL을 넣습니다. 자격증명은 AWS SDK 기본 체인으로 ECS 태스크 역할을 사용합니다. dev 컨테이너는 Terraform의 `SERVER_PORT=8081`을 따르며 코드 기본 포트 8080은 유지합니다.
+SQS 자동 구성은 `dev` 또는 `prod` 프로파일에서만 켜집니다(서울 리전 `ap-northeast-2`, 큐가 없으면 기동 실패). 기본 프로파일과 local에서는 `spring.cloud.aws.sqs.enabled=false`로 꺼 AWS에 접근하지 않으며, 이때 `sqs`를 고르면 리스너가 등록되지 않아 아무것도 받지 않습니다. `MANYAK_PUSH_QUEUE_URL`이 비어 있으면 기동에 실패합니다.
 
-Spring Cloud AWS BOM과 SQS 스타터는 4.1.1입니다. 본문 문자열을 Jackson 3으로 파싱·검증한 뒤 기존 소비자에 넘깁니다. `ON_SUCCESS` ack로 SUCCESS/DISCARD만 삭제합니다. RETRY, JSON 파싱 및 검증 오류는 예외로 전파해 삭제하지 않습니다. 직접 DLQ에 보내지 않으며 Terraform의 가시성 60초와 `maxReceiveCount=5`에 따라 재수신 및 DLQ 이동을 맡깁니다.
+Spring Cloud AWS BOM과 SQS 스타터는 4.1.1입니다. 본문 문자열을 Jackson 3으로 파싱·검증한 뒤 기존 소비자에 넘깁니다. `ON_SUCCESS` ack로 SUCCESS/DISCARD만 삭제합니다. RETRY, JSON 파싱 및 검증 오류는 예외로 전파해 삭제하지 않습니다. 직접 DLQ에 보내지 않으며 큐의 가시성 시간과 `maxReceiveCount`에 재수신 및 DLQ 이동을 맡깁니다.
 
-가시성을 덮어쓰거나 `ChangeMessageVisibility`로 연장하지 않습니다. 가시성을 바꾸는 오류 핸들러도 등록하지 않습니다. 처리 중 60초가 지나 재수신해도 Redis의 BUSY는 RETRY, DONE은 SUCCESS로 처리합니다. 소비자의 재시도 검증 설정은 큐와 같은 60000ms·5회를 유지해야 합니다.
+가시성을 덮어쓰거나 `ChangeMessageVisibility`로 연장하지 않습니다. 가시성을 바꾸는 오류 핸들러도 등록하지 않습니다. 처리 중 가시성 시간이 지나 재수신해도 Redis의 BUSY는 RETRY, DONE은 SUCCESS로 처리합니다. 소비자의 재시도 설정(기본 60000ms, 5회)은 큐의 가시성 시간과 `maxReceiveCount`에 맞춰야 합니다.
 
-롱폴링은 20초, 동시 처리와 폴당 최대 수신은 각각 2개입니다. 라이브러리 기본값인 10초·10개·10개보다 공유 dev 태스크의 FCM/API 부하를 줄이고 빈 큐 요청 간격을 늘립니다. 빈 큐에서 인스턴스·큐당 폴러 하나를 가정하면 분당 약 3회, 하루 4320회, 30일 129600회의 ReceiveMessage 요청이 발생합니다. 오류·재시작·추가 인스턴스는 별도입니다.
+롱폴링은 20초, 동시 처리와 폴당 최대 수신은 각각 2개입니다.
 
-상관 ID와 `manyak.push.consume.result{outcome=success|retry|discard}`는 기존 소비자가 기록합니다. SQS에는 DltHandler가 없어 DLQ 도착 시 애플리케이션의 `outcome=dlq`를 증가시키지 않습니다. 기존 공통 카운터에 dlq가 0으로 등록될 수 있지만 SQS DLQ 도착 수를 뜻하지 않습니다. DLQ 모니터링은 [KNK-1381](https://kimandkang.atlassian.net/browse/KNK-1381)의 CloudWatch 경보에서 처리합니다.
+상관 ID와 `manyak.push.consume.result{outcome=success|retry|discard}`는 기존 소비자가 기록합니다. SQS에는 DltHandler가 없어 DLQ 도착 시 애플리케이션의 `outcome=dlq`를 증가시키지 않습니다.
 
 ## 공지와 캠페인 이동 대상
 
@@ -164,7 +166,7 @@ Spring Cloud AWS BOM과 SQS 스타터는 4.1.1입니다. 본문 문자열을 Jac
 
 ## 큐 발송 결과 보고
 
-소비자가 완료 또는 폐기를 Redis에 기록한 뒤 서버의 `POST /internal/push-deliveries`를 동기 호출 1회로 보고합니다. 기존 `MANYAK_SERVER_INTERNAL_BASE_URL`과 `MANYAK_INTERNAL_SHARED_SECRET`을 그대로 사용하므로 새 환경변수는 필요하지 않습니다. 운영 주소는 서버 사설 DNS, 개발 주소는 같은 태스크의 서버입니다. 공통 HTTP 빌더의 연결 1초·읽기 2초 제한과 상관 헤더 전달을 적용합니다.
+소비자가 완료 또는 폐기를 Redis에 기록한 뒤 서버의 `POST /internal/push-deliveries`를 동기 호출 1회로 보고합니다. 기존 `MANYAK_SERVER_INTERNAL_BASE_URL`과 `MANYAK_INTERNAL_SHARED_SECRET`을 그대로 사용하므로 새 환경변수는 필요하지 않습니다. 운영은 `http://server.internal`, dev는 같은 compose의 `http://server:8080`을 씁니다. 공통 HTTP 빌더의 연결 1초·읽기 2초 제한과 상관 헤더 전달을 적용합니다.
 
 보고 필드는 `messageId`, `type`, `kind`, `recipientId`, 선택적 `campaignId`, `outcome`, `reason`, `deliveredDevices`, `failedDevices`, `completedAt`입니다. 누적 성공 기기 집합이 1개 이상이면 `DELIVERED`, 발송했으나 성공이 없으면 `UNDELIVERED`, 만료·자격 거절처럼 발송 없이 끝나면 `DISCARDED`입니다. 도달 기기 수는 재전달 이전 성공도 포함한 Redis 집합 크기이고 실패 기기 수는 마지막 처리의 영구 실패와 무효 토큰 수입니다. FCM 도달은 제공자가 수락한 수이며 실제 표시 수와 다릅니다.
 
