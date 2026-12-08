@@ -5,8 +5,10 @@ import ch.qos.logback.classic.LoggerContext
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.classic.util.LogbackMDCAdapter
 import ch.qos.logback.core.AppenderBase
+import ch.qos.logback.core.AsyncAppenderBase
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.util.concurrent.BlockingQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -53,6 +55,25 @@ class CountingAsyncAppenderTests {
         async.stop()
 
         assertDroppedReported(100)
+    }
+
+    @Test
+    fun `버린 건수가 남은 채 큐에 한 칸만 비면 그 로그도 버린 건수에 센다`() {
+        logger.info("line {}", 0)
+        awaitQueueDrained() // 작업 스레드가 첫 로그를 들고 출력에서 막힌다
+        repeat(5) { logger.info("line {}", it + 1) } // 큐 4칸이 차고 1건을 버린다
+        // 작업 스레드는 큐를 한꺼번에 비우므로 한 칸만 비우려고 큐에서 직접 하나를 꺼낸다.
+        val queue = AsyncAppenderBase::class.java.getDeclaredField("blockingQueue")
+            .apply { isAccessible = true }.get(async) as BlockingQueue<*>
+        checkNotNull(queue.poll())
+        check(async.remainingCapacity == 1)
+
+        logger.info("line {}", 6)
+        gate.countDown()
+        awaitQueueDrained()
+        async.stop()
+
+        assertDroppedReported(7 - 1) // 시험이 꺼낸 1건을 뺀다
     }
 
     private fun awaitQueueDrained() {

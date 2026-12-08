@@ -18,7 +18,8 @@ class CountingAsyncAppender : AsyncAppender() {
 
     // ponytail: 여러 스레드가 마지막 한 칸을 동시에 노리면 offer 실패가 세지지 않을 수 있다. 건수는 근사치다.
     override fun append(event: ILoggingEvent) {
-        if (remainingCapacity == 0) {
+        // 버린 건수가 있으면 경고와 이 로그가 함께 들어갈 두 칸이 있어야 한다. 없으면 이 로그도 버린 건수에 센다.
+        if (remainingCapacity < if (dropped.get() > 0) 2 else 1) {
             dropped.incrementAndGet()
             return
         }
