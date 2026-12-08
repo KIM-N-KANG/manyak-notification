@@ -16,9 +16,11 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentLinkedQueue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito.*
 import org.springframework.boot.autoconfigure.AutoConfigurations
+import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import software.amazon.awssdk.services.sqs.SqsAsyncClient
@@ -121,12 +123,13 @@ class SqsProfileTest {
     }
 
     // 브로커는 프로필이 아니라 manyak.push.broker로 고른다(KNK-2125). 운영과 dev 환경은 Kafka로 받는다.
+    // 스펙 5-5-8 "브로커 대소문자" 행: KAFKA도 기동 검사(PushBrokerProperties)와 리스너 조건을 함께 통과한다.
     @ParameterizedTest
-    @ValueSource(strings = ["dev", "prod"])
-    fun `dev와 prod도 broker=kafka면 Kafka 리스너와 클라이언트만 등록한다`(profile: String) {
-        runner.withUserConfiguration(KafkaConsumerConfig::class.java)
+    @CsvSource("dev,kafka", "prod,kafka", "prod,KAFKA")
+    fun `dev와 prod도 broker=kafka면 Kafka 리스너와 클라이언트만 등록한다`(profile: String, broker: String) {
+        runner.withUserConfiguration(KafkaConsumerConfig::class.java, BrokerValidation::class.java)
             .withBean(ObservationRegistry::class.java, { ObservationRegistry.NOOP })
-            .withPropertyValues("spring.profiles.active=$profile", "manyak.push.broker=kafka",
+            .withPropertyValues("spring.profiles.active=$profile", "manyak.push.broker=$broker",
                 "spring.cloud.aws.sqs.enabled=false", "spring.kafka.bootstrap-servers=127.0.0.1:1")
             .run { context ->
                 assertThat(context).hasNotFailed().hasSingleBean(KafkaNotificationListener::class.java)
@@ -143,6 +146,20 @@ class SqsProfileTest {
                 .doesNotHaveBean(SqsAsyncClient::class.java)
                 .doesNotHaveBean(MessageListenerContainerRegistry::class.java)
         }
+    }
+
+    // 스펙 5-5-8 "local과 dev 동시 사용" 행: 순서와 관계없이 local의 kafka 기본값이 적용된다.
+    @ParameterizedTest
+    @ValueSource(strings = ["local,dev", "dev,local"])
+    fun `local과 dev를 함께 켜면 브로커 기본값은 kafka다`(profiles: String) {
+        runner.withUserConfiguration(BrokerValidation::class.java)
+            .withBean(SqsAsyncClient::class.java, { sqs })
+            .withPropertyValues("spring.profiles.active=$profiles", "spring.cloud.aws.sqs.listener.auto-startup=false")
+            .run { context ->
+                assertThat(context).hasNotFailed().hasSingleBean(KafkaNotificationListener::class.java)
+                    .doesNotHaveBean(SqsNotificationListener::class.java)
+                assertThat(context.getBean(PushBrokerProperties::class.java).broker).isEqualTo("kafka")
+            }
     }
 
     @Test fun `기본 테스트 프로파일에서도 SQS 자동 구성을 끈다`() {
@@ -162,3 +179,7 @@ class SqsProfileTest {
         }
     }
 }
+
+// 앱처럼 PushBrokerProperties를 바인딩해 기동 검사를 함께 돈다.
+@EnableConfigurationProperties(PushBrokerProperties::class)
+private class BrokerValidation
