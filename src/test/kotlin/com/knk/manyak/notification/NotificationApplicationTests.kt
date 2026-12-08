@@ -11,7 +11,9 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// 브로커는 기본값이 없어 준다(KNK-2426). 프로필이 없으면 SQS 자동 구성이 꺼져 있어 sqs 리스너는 받지 않는 빈으로만 남는다.
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = ["manyak.push.broker=sqs", "manyak.push.queue-url=https://sqs.ap-northeast-2.amazonaws.com/123456789012/push"])
 class NotificationApplicationTests {
     @Autowired
     private lateinit var environment: Environment

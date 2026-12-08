@@ -121,7 +121,7 @@ docker run --rm --name manyak-notification -p 8081:8080 \
 
 ## Kafka 소비
 
-`manyak.push.broker=kafka`일 때 `push.requested`를 그룹 `notification`으로 소비합니다. 이 값은 `MANYAK_PUSH_BROKER`로 주며, 비어 있으면 `local` 프로파일은 `kafka`를 쓰고 프로파일이 없으면 리스너를 만들지 않습니다. `dev`와 `prod` 프로파일은 기본값이 없어서 변수가 빠지거나 `kafka`, `sqs`가 아니면 `MANYAK_PUSH_BROKER가 필요합니다(kafka 또는 sqs)` 오류로 기동에 실패합니다(KNK-2426). `local`과 `dev`를 함께 켜면 뒤에 있는 `dev | prod` 문서가 적용되어 변수를 줘야 합니다. dev와 운영 배포는 모두 `MANYAK_PUSH_BROKER=kafka`를 줍니다.
+`manyak.push.broker=kafka`일 때 `push.requested`를 그룹 `notification`으로 소비합니다. 이 값은 `MANYAK_PUSH_BROKER`로 주며, 기본값은 `local` 프로파일의 `kafka`뿐입니다. 그 밖의 프로파일(프로파일 없음 포함)은 변수가 빠지거나 `kafka`, `sqs`가 아니면 `MANYAK_PUSH_BROKER가 필요합니다(kafka 또는 sqs)` 오류로 기동에 실패합니다(KNK-2426). dev와 운영 배포는 모두 `MANYAK_PUSH_BROKER=kafka`를 줍니다.
 
 `SPRING_KAFKA_BOOTSTRAP_SERVERS` 기본값은 `localhost:9092`, Redis는 `SPRING_DATA_REDIS_HOST`/`SPRING_DATA_REDIS_PORT`로 설정합니다. 로컬 compose(manyak-infra)는 각각 `kafka:19092`, `redis:6379`를, dev와 운영은 `kafka:9092`, `redis:6379`를 주입합니다. 토픽 세 개(`push.requested`, `push.requested.retry`, `push.requested.dlq`)는 자동 생성하지 않습니다. 로컬과 dev는 `kafka-init`이, 운영은 manyak-terraform `oci/prod/deploy.sh`가 만듭니다.
 
