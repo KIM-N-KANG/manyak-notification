@@ -40,7 +40,7 @@ class SqsProfileTest {
     @ValueSource(strings = ["dev", "prod", "local,dev"])
     fun `dev와 prod는 SQS 컨테이너만 등록한다`(profile: String) {
         runner.withBean(SqsAsyncClient::class.java, { sqs })
-            .withPropertyValues("spring.profiles.active=$profile",
+            .withPropertyValues("spring.profiles.active=$profile", "manyak.push.broker=sqs",
                 "manyak.push.queue-url=https://sqs.ap-northeast-2.amazonaws.com/123456789012/push",
                 "spring.cloud.aws.sqs.listener.auto-startup=false")
             .run { context ->
@@ -90,7 +90,7 @@ class SqsProfileTest {
                 .successful(request.entries().map { entry -> DeleteMessageBatchResultEntry.builder().id(entry.id()).build() }).build())
         }
         runner.withBean(SqsAsyncClient::class.java, { sqs })
-            .withPropertyValues("spring.profiles.active=dev",
+            .withPropertyValues("spring.profiles.active=dev", "manyak.push.broker=sqs",
                 "manyak.push.queue-url=https://sqs.ap-northeast-2.amazonaws.com/123456789012/push",
                 "spring.cloud.aws.sqs.listener.auto-startup=false")
             .run { context ->
@@ -120,11 +120,13 @@ class SqsProfileTest {
             }
     }
 
-    // 브로커는 프로필이 아니라 manyak.push.broker로 고른다(KNK-2125). dev 환경은 Kafka로 받는다.
-    @Test fun `dev도 broker=kafka면 Kafka 리스너와 클라이언트만 등록한다`() {
+    // 브로커는 프로필이 아니라 manyak.push.broker로 고른다(KNK-2125). 운영과 dev 환경은 Kafka로 받는다.
+    @ParameterizedTest
+    @ValueSource(strings = ["dev", "prod"])
+    fun `dev와 prod도 broker=kafka면 Kafka 리스너와 클라이언트만 등록한다`(profile: String) {
         runner.withUserConfiguration(KafkaConsumerConfig::class.java)
             .withBean(ObservationRegistry::class.java, { ObservationRegistry.NOOP })
-            .withPropertyValues("spring.profiles.active=dev", "manyak.push.broker=kafka",
+            .withPropertyValues("spring.profiles.active=$profile", "manyak.push.broker=kafka",
                 "spring.cloud.aws.sqs.enabled=false", "spring.kafka.bootstrap-servers=127.0.0.1:1")
             .run { context ->
                 assertThat(context).hasNotFailed().hasSingleBean(KafkaNotificationListener::class.java)
@@ -153,7 +155,7 @@ class SqsProfileTest {
     @ParameterizedTest
     @ValueSource(strings = ["", "   "])
     fun `dev에서 큐 URL이 비어 있으면 기동 실패한다`(url: String) {
-        runner.withPropertyValues("spring.profiles.active=dev", "manyak.push.queue-url=$url",
+        runner.withPropertyValues("spring.profiles.active=dev", "manyak.push.broker=sqs", "manyak.push.queue-url=$url",
             "spring.cloud.aws.sqs.enabled=false").run { context ->
             assertThat(context).hasFailed()
             assertThat(context.startupFailure).hasRootCauseMessage("manyak.push.queue-url must not be blank in dev/prod")

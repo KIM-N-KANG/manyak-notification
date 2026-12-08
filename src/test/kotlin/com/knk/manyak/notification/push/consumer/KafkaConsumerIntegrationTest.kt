@@ -35,6 +35,7 @@ import java.util.concurrent.atomic.AtomicInteger
     "management.tracing.export.enabled=true",
     "management.tracing.export.otlp.enabled=false",
 ])
+// 브로커를 주지 않아 local 기본값 kafka로 소비하는 것도 함께 확인한다(스펙 5-5-8 "local 브로커 기본값", KNK-2426).
 @ActiveProfiles("local")
 class KafkaConsumerIntegrationTest {
     companion object {

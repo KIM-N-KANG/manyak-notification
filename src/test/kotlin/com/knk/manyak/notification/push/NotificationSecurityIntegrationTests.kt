@@ -12,7 +12,8 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = ["manyak.internal.shared-secret=test-secret", "manyak.server.internal-base-url=", "manyak.push.fcm.service-account-json="])
+    properties = ["manyak.push.broker=sqs", "manyak.push.queue-url=https://sqs.ap-northeast-2.amazonaws.com/123456789012/push",
+        "manyak.internal.shared-secret=test-secret", "manyak.server.internal-base-url=", "manyak.push.fcm.service-account-json="])
 class NotificationSecurityIntegrationTests {
     @LocalServerPort private var port = 0
 
@@ -132,7 +133,8 @@ class NotificationSecurityIntegrationTests {
 }
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = ["manyak.internal.shared-secret=", "manyak.server.internal-base-url=", "manyak.push.fcm.service-account-json="])
+    properties = ["manyak.push.broker=sqs", "manyak.push.queue-url=https://sqs.ap-northeast-2.amazonaws.com/123456789012/push",
+        "manyak.internal.shared-secret=", "manyak.server.internal-base-url=", "manyak.push.fcm.service-account-json="])
 class NotificationDisabledIntegrationTests {
     @LocalServerPort private var port = 0
 
